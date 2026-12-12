@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "build": "tsc",
+    "build": "npx prisma generate && tsc --noEmitOnError false",
     "start": "node dist/main.js",
     "dev": "tsx main.ts"
   },

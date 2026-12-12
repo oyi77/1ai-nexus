@@ -1,13 +1,13 @@
 import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
 import { serialize, parse, type CookieSerializeOptions } from 'cookie';
 
-const JWT_SECRET = process.env.NEXTAUTH_SECRET;
-if (!JWT_SECRET) {
-  throw new Error('NEXTAUTH_SECRET environment variable is required');
+function getSecretKey(): Uint8Array {
+  const secret = process.env.NEXTAUTH_SECRET;
+  if (!secret) {
+    throw new Error('NEXTAUTH_SECRET environment variable is required');
+  }
+  return new TextEncoder().encode(secret);
 }
-
-// Convert secret to Uint8Array for jose
-const secretKey = new TextEncoder().encode(JWT_SECRET);
 
 const JWT_EXPIRY = '7d'; // 7 days for access tokens
 const REFRESH_TOKEN_EXPIRY = '30d'; // 30 days for refresh tokens
@@ -45,7 +45,7 @@ export async function signToken(payload: Omit<JwtPayload, 'iat' | 'exp'>): Promi
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(JWT_EXPIRY);
-  return jwt.sign(secretKey);
+  return jwt.sign(getSecretKey());
 }
 
 /**
@@ -53,7 +53,7 @@ export async function signToken(payload: Omit<JwtPayload, 'iat' | 'exp'>): Promi
  */
 export async function verifyToken(token: string): Promise<JwtPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, secretKey);
+    const { payload } = await jwtVerify(token, getSecretKey());
     return payload as JwtPayload;
   } catch (error) {
     console.error('JWT verification failed:', error);
@@ -69,7 +69,7 @@ export async function generateRefreshToken(payload: Omit<JwtPayload, 'iat' | 'ex
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(REFRESH_TOKEN_EXPIRY);
-  return jwt.sign(secretKey);
+  return jwt.sign(getSecretKey());
 }
 
 /**
@@ -86,7 +86,7 @@ export async function signPurposeToken(
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(expiresIn);
-  return jwt.sign(secretKey);
+  return jwt.sign(getSecretKey());
 }
 
 /**
@@ -98,7 +98,7 @@ export async function verifyPurposeToken(
   purpose: string
 ): Promise<JwtPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, secretKey);
+    const { payload } = await jwtVerify(token, getSecretKey());
     if (payload.purpose !== purpose) return null;
     return payload as JwtPayload;
   } catch {

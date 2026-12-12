@@ -95,7 +95,8 @@ services:
 
   indexer:
     build:
-      context: ./indexer
+      context: .
+      dockerfile: indexer/Dockerfile
     command: ["sh", "-c", "export DATABASE_URL=\"postgresql://nexus:$$(cat /run/secrets/db_password)@postgres:5432/nexus\" REDIS_URL=\"redis://:$$(cat /run/secrets/redis_password)@redis:6379\" CLICKHOUSE_PASSWORD=\"$$(cat /run/secrets/clickhouse_password)\"; exec npm start"]
     env_file:
       - .env

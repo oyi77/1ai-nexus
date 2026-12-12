@@ -58,8 +58,8 @@ export async function runBackfillChain(chain: Chain, force = false): Promise<voi
   }
   if (addresses.length > 0) payload.address = addresses;
 
-  const result = await rpcCall(PUBLIC_WS_URLS[chain].replace("wss://", "https://"), "eth_getLogs", [payload]);
-  const logs: Record<string, unknown>[] = Array.isArray(result?.result) ? result.result : []
+  const result: any = await rpcCall(PUBLIC_WS_URLS[chain].replace("wss://", "https://"), "eth_getLogs", [payload]);
+  const logs: Record<string, any>[] = Array.isArray(result?.result) ? result.result : []
 
   console.log(`[backfill:${chain}] retrieved ${logs.length} logs`);
 
@@ -95,7 +95,7 @@ async function headBlock(chain: Chain): Promise<bigint> {
     const t = setTimeout(() => { ws.close(); reject(new Error("timeout")); }, 8_000);
     ws.on("open", () => {
       ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_subscribe", params: ["newHeads"] }));
-      ws.on("message", (raw) => {
+      ws.on("message", (raw: any) => {
         const msg = JSON.parse((raw as Buffer).toString() ?? raw.toString?.());
         if (msg.method === "eth_subscription" && msg.params?.result?.number) {
           clearTimeout(t);
@@ -113,7 +113,7 @@ async function trackedAddresses(chain: string): Promise<string[]> {
     where: { chain },
     select: { address: true },
   });
-  return rows.map((r) => r.address.toLowerCase());
+  return rows.map((r: any) => r.address.toLowerCase());
 }
 
 async function rpcCall(url: string, method: string, params: unknown[]): Promise<unknown> { const res = await fetch(url, {

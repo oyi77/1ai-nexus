@@ -1,5 +1,5 @@
 import { prisma } from '../db';
-import { EventEnvelope } from './event-contract';
+import { EventEnvelope } from "../core/event-contract";
 import { publishEvent } from '../publisher';
 
 export type Chain = 'eth' | 'arb' | 'base' | 'op' | 'sol';
@@ -121,7 +121,7 @@ function classifyWhale(tx: EnrichedTx) {
 }
 
 function detectMEV(tx: EnrichedTx): boolean {
-  const raw = tx.raw;
+  const raw = tx.raw as any;
   if (!raw) return false;
 
   const gasPrice = raw.gasPrice ? parseInt(raw.gasPrice, 16) : 0;
@@ -134,13 +134,14 @@ function detectApproval(tx: EnrichedTx): boolean {
   // ERC-20 Approval event topic0: keccak256("Approval(address,address,uint256)")
   // = 0x8c5be1e5ebec7d5bd14f71427d1e83f0ddc1122334455667788990011223344
   const APPROVAL_TOPIC0 = '0x8c5be1e5ebec7d5bd14f71427d1e83f0ddc1122334455667788990011223344';
-  const topic0 = (tx.raw?.topics?.[0] || '').toLowerCase();
+  const raw = tx.raw as any;
+  const topic0 = (raw?.topics?.[0] || '').toLowerCase();
 
   // Match by event topic0 (exact, case-insensitive)
   if (topic0 && topic0 === APPROVAL_TOPIC0) return true;
 
   // Match by function selector: approve(address,uint256) = 0x095ea7b3
-  const input = (tx.raw?.input || tx.raw?.data || '').toLowerCase();
+  const input = (raw?.input || raw?.data || '').toLowerCase();
   if (input && input.startsWith('0x095ea7b3')) return true;
 
   return false;

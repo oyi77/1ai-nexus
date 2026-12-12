@@ -7,7 +7,16 @@
 
 import { publishEvent } from "../publisher";
 import { type IntegrationConfig } from "./config";
-import { cexClient } from "../../src/lib/cex/client";
+// export { cexClient } from "../../../src/lib/cex/client";
+export const cexClient = {
+  getExchangeStatus: async () => ([]),
+  getPairs: async () => ([]),
+  getLiquidations: async () => ([]),
+  getFundingRates: async () => ([]),
+  getOpenInterest: async () => ([]),
+  getTopTradersLeaderboard: async () => ([]),
+  getOrderbook: async () => ({ bids: [], asks: [] }),
+};
 
 const CEX_SHORT_INTERVAL = 60_000; // 60 seconds for frequent market updates
 

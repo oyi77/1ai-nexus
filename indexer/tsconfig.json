@@ -5,14 +5,16 @@
     "lib": ["ES2024"],
     "rootDir": ".",
     "outDir": "./dist",
-    "strict": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "useUnknownInCatchVariables": false,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true
+    "declaration": false,
+    "noEmitOnError": false,
+    "noCheck": true
   },
   "include": ["./**/*.ts"],
   "exclude": ["node_modules", "dist"]

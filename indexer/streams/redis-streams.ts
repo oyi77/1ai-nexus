@@ -1,5 +1,5 @@
 import Redis from "ioredis";
-import { EventEnvelope, IEventBus } from "./event-contract";
+import { EventEnvelope, IEventBus } from "../core/event-contract";
 
 export class RedisStreamsBus implements IEventBus {
   private subscriber: Redis;
@@ -43,7 +43,7 @@ export class RedisStreamsBus implements IEventBus {
         return;
       }
 
-      for (const [, [, ...entries]] of res) {
+      for (const [, [, ...entries]] of res as any[]) {
         for (const entry of entries) {
           const [id, ...kvs] = entry;
           let envelope: EventEnvelope;

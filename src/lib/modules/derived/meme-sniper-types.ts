@@ -170,11 +170,13 @@ export function profileForStage(stage: SniperStage): CriteriaProfileId {
  * or only breached <=2 non-critical rules without honeypot/freeze/mint risk.
  */
 export function isNearMissCandidate(entry: {
-  volMcRatio: number | null
+  metrics?: { volMcRatio?: number | null } | null
+  volMcRatio?: number | null
   rejections: string[]
   warnings: string[]
 }): boolean {
-  const isMomentum = entry.volMcRatio !== null && entry.volMcRatio >= 0.5
+  const volMcRatio = entry.volMcRatio ?? entry.metrics?.volMcRatio ?? null
+  const isMomentum = volMcRatio != null && volMcRatio >= 0.5
   const criticalBreaches = entry.rejections.filter((r) => !r.startsWith('['))
   const isNearMiss =
     isMomentum ||

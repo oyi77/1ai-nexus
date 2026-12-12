@@ -33,10 +33,10 @@ export async function startStreamsAdapter(): Promise<Redis> {
           ">",
         );
         if (!res) continue;
-        for (const [, entries] of res) {
+        for (const [, entries] of res as any[]) {
           for (const entry of entries) {
             const [id, ...kvs] = entry;
-            const payload = kvs.find((_v, i) => i % 2 === 1);
+            const payload = kvs.find((_v: any, i: number) => i % 2 === 1);
             if (!payload) continue;
             try {
               const env = JSON.parse(payload as string) as EventEnvelope;

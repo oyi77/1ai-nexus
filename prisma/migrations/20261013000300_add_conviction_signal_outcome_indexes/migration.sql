@@ -12,10 +12,20 @@
 -- other environment to parity.
 --
 -- Idempotent: IF NOT EXISTS on both.
+--
+-- Guarded on table existence: Prisma applies migrations in lexicographic
+-- order, so this "2026..." directory runs BEFORE add_conviction_signal_20260901
+-- on a fresh database and would fail with 42P01. On databases where the
+-- table already exists the indexes are created as intended.
 -- ─────────────────────────────────────────────────────────────
 
-CREATE INDEX IF NOT EXISTS "ConvictionSignal_emittedAt_outcome_idx"
-  ON "ConvictionSignal"("emittedAt", "outcome");
-
-CREATE INDEX IF NOT EXISTS "ConvictionSignal_market_outcome_conviction_idx"
-  ON "ConvictionSignal"("market", "outcome", "conviction");
+DO $$
+BEGIN
+  IF to_regclass('"ConvictionSignal"') IS NOT NULL THEN
+    CREATE INDEX IF NOT EXISTS "ConvictionSignal_emittedAt_outcome_idx"
+      ON "ConvictionSignal"("emittedAt", "outcome");
+    CREATE INDEX IF NOT EXISTS "ConvictionSignal_market_outcome_conviction_idx"
+      ON "ConvictionSignal"("market", "outcome", "conviction");
+  END IF;
+END
+$$;

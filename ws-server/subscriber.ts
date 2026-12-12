@@ -1,6 +1,5 @@
 import Redis from "ioredis";
 import type { Server } from "socket.io";
-import { RedisStreamsBus } from "../indexer/streams/redis-streams";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 
@@ -32,7 +31,7 @@ interface StreamEvent {
   };
 }
 
-export function startSubscriber(io: Server): { legacy: Redis; streams: RedisStreamsBus } {
+export function startSubscriber(io: Server): { legacy: Redis } {
   // Legacy pub/sub bridge
   const subscriber = new Redis(REDIS_URL, {
     maxRetriesPerRequest: 3,
@@ -86,19 +85,5 @@ export function startSubscriber(io: Server): { legacy: Redis; streams: RedisStre
     }
   });
 
-  // Redis Streams bridge (consumes enriched tx bus events)
-  const streams = new RedisStreamsBus();
-  void streams.subscribe(
-    "stream:nexus:trades",
-    async (envelope) => {
-      try {
-        io.of("/trades").emit("event", envelope.payload);
-      } catch (err) {
-        console.error("[Subscriber] Stream emit failed:", err);
-      }
-    },
-    { consumerGroup: "ws-server", consumer: "ws-1" }
-  );
-
-  return { legacy: subscriber, streams };
+  return { legacy: subscriber };
 }
