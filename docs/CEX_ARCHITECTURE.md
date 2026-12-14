@@ -2,14 +2,14 @@
 
 **Author:** Architecture Review  
 **Date:** 2025  
-**Status:** Ready for Implementation  
+**Status:** Implemented (Binance CEX Client & Liquidation WS)  
 **Priority:** P0 - Core Signal for Whale Tracking
 
 ---
 
 ## Executive Summary
 
-This document outlines a complete CEX data integration strategy for NEXUS. We're adding **real-time exchange data** (spot prices, funding rates, liquidations, open interest) across 5 major CEXs—all with **zero API keys required**.
+This document outlines the CEX data integration strategy for NEXUS, implemented using `indexer/integrations/cex-client.ts` and `indexer/integrations/cex.ts` with zero API keys required.
 
 **Key Decisions:**
 - **Architecture:** Unified `cex.ts` client with per-exchange adapters (not monolithic)
