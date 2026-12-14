@@ -199,12 +199,15 @@ async function getBinancePairs(limit: number): Promise<CexPair[]> {
 interface BybitTicker {
   symbol: string;
   lastPrice: string;
-  quoteVolume: string;
+  turnover24h: string;
+  price24hPcnt: string;
+  fundingRate?: string;
+  openInterestValue?: string;
 }
 
 async function getBybitPairs(limit: number): Promise<CexPair[]> {
   const rows = await fetchJson<{ result: { list: BybitTicker[] } }>(
-    `${BYBIT_API}/v5/market/ticker?category=linear&limit=${Math.max(500, limit * 10)}`,
+    `${BYBIT_API}/v5/market/tickers?category=linear&limit=${Math.max(500, limit * 10)}`,
   );
   return (rows.result?.list ?? [])
     .filter((row) => row.symbol.endsWith("USDT"))
@@ -212,8 +215,10 @@ async function getBybitPairs(limit: number): Promise<CexPair[]> {
       makePair("bybit", "perp", {
         symbol: row.symbol,
         price: num(row.lastPrice),
-        change: 0,
-        volume: num(row.quoteVolume),
+        change: num(row.price24hPcnt) * 100,
+        volume: num(row.turnover24h),
+        fundingRate: num(row.fundingRate ?? 0),
+        openInterestUsd: num(row.openInterestValue ?? 0),
       }),
     )
     .sort((a, b) => b.volumeUsd24h - a.volumeUsd24h)
@@ -236,7 +241,7 @@ function okxSymbol(instId: string): string | null {
 
 async function getOkxPairs(limit: number): Promise<CexPair[]> {
   const rows = await fetchJson<{ code: string; data: OkxTicker[] }>(
-    `${OKX_API}/api/v5/public/market/tickers?instType=FUTURES`,
+    `${OKX_API}/api/v5/market/tickers?instType=SWAP`,
   );
   if (rows.code !== "0") return [];
   return rows.data

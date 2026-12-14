@@ -48,18 +48,19 @@ describe("CEX multi-venue pairs", () => {
           quoteVolume: "2000",
         },
       ],
-      "v5/market/ticker": {
+      "api.bybit.com/v5/market/tickers": {
         result: {
           list: [
             {
               symbol: "ETHUSDT",
               lastPrice: "3000",
-              quoteVolume: "500",
+              turnover24h: "500",
+              price24hPcnt: "0.01",
             },
           ],
         },
       },
-      "public/market/tickers": {
+      "www.okx.com/api/v5/market/tickers": {
         code: "0",
         data: [
           {
@@ -108,10 +109,10 @@ describe("CEX multi-venue pairs", () => {
           },
         ]);
       }
-      if (url.includes("v5/market/ticker")) {
+      if (url.includes("api.bybit.com/v5/market/tickers")) {
         throw new Error("Bybit offline");
       }
-      if (url.includes("public/market/tickers")) {
+      if (url.includes("www.okx.com/api/v5/market/tickers")) {
         return jsonResponse({
           code: "0",
           data: [
