@@ -1,8 +1,9 @@
 // ─────────────────────────────────────────────────────────────
 // CEX Sync Job for the indexer sidecar
 // Periodically syncs CEX market data (exchanges, pairs, liquidations)
-// Uses unified CEX client with support for Binance, Bybit, OKX, Hyperliquid, Kraken
-// 100% free public endpoints, no API keys required
+// Uses unified CEX client: Binance supplies tick/funding/OI/orderbook data and
+// liquidation stream; Bybit/OKX add perp USDT pairs; exchange-status probes cover
+// Binance, Bybit, OKX, Kraken and Hyperliquid. 100% free public endpoints.
 // ─────────────────────────────────────────────────────────────
 
 import { publishEvent } from "../publisher";
@@ -68,6 +69,13 @@ async function syncTopPairs(): Promise<void> {
 
     const pairs = await cexClient.getPairs();
     const topPairs = pairs.slice(0, 50); // Top 50 by volume
+    const byExchange = topPairs.reduce<Record<string, number>>((acc, pair) => {
+      acc[pair.exchange] = (acc[pair.exchange] ?? 0) + 1;
+      return acc;
+    }, {});
+    const breakdown = Object.entries(byExchange)
+      .map(([exchange, count]) => `${exchange}=${count}`)
+      .join(", ");
 
     const event = {
       source: "cex",
@@ -90,7 +98,7 @@ async function syncTopPairs(): Promise<void> {
     };
 
     await publishEvent("nexus:cex", event);
-    console.log(`[cex] published ${topPairs.length} top trading pairs`);
+    console.log(`[cex] published ${topPairs.length} top trading pairs (${breakdown})`);
   } catch (err) {
     console.error("[cex] top pairs sync error:", (err as Error).message);
   }

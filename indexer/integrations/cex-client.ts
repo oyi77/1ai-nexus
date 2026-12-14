@@ -1,12 +1,15 @@
 // Real CEX market data for the indexer. Binance is the primary source for
-// spot/futures ticks, funding, open interest and order book; liquidation
-// events are consumed from Binance's public forceOrder stream.
+// spot/futures ticks, funding, open interest and order book; Bybit/OKX add
+// perp USDT pairs; liquidation events come from Binance's public forceOrder
+// stream.
 
 import WebSocket from "ws";
 
 const BINANCE_SPOT = "https://api.binance.com";
 const BINANCE_FAPI = "https://fapi.binance.com";
 const BINANCE_WS = "wss://fstream.binance.com/ws/!forceOrder!";
+const BYBIT_API = "https://api.bybit.com";
+const OKX_API = "https://www.okx.com";
 
 export interface CexExchange {
   id: string;
@@ -111,6 +114,36 @@ function sumVolume(rows: BinanceTicker[]): number {
   return rows.reduce((sum, row) => sum + num(row.quoteVolume), 0);
 }
 
+interface PairTicker {
+  symbol: string;
+  price: number;
+  change: number;
+  volume: number;
+  fundingRate?: number;
+  openInterestUsd?: number;
+}
+
+function makePair(
+  exchange: string,
+  pairType: string,
+  ticker: PairTicker,
+): CexPair {
+  const symbol = ticker.symbol;
+  return {
+    id: `${exchange}_${pairType}_${symbol}`,
+    exchange,
+    symbol,
+    baseSymbol: symbol.replace(/USDT$/, ""),
+    quoteSymbol: "USDT",
+    pairType,
+    priceUsd: ticker.price,
+    priceChange24hPercent: ticker.change,
+    volumeUsd24h: ticker.volume,
+    fundingRateLatest: ticker.fundingRate ?? 0,
+    openInterestUsd: ticker.openInterestUsd ?? 0,
+  };
+}
+
 async function binanceSpotTickers(): Promise<BinanceTicker[]> {
   return fetchJson<BinanceTicker[]>(`${BINANCE_SPOT}/api/v3/ticker/24hr`);
 }
@@ -124,22 +157,16 @@ function toPair(
   pairType: string,
   ticker: BinanceTicker,
 ): CexPair {
-  const symbol = ticker.symbol;
-  return {
-    id: `${exchange}_${pairType}_${symbol}`,
-    exchange,
-    symbol,
-    baseSymbol: symbol.replace(/USDT$/, ""),
-    quoteSymbol: "USDT",
-    pairType,
-    priceUsd: num(ticker.lastPrice),
-    priceChange24hPercent: num(ticker.priceChangePercent),
-    volumeUsd24h: num(ticker.quoteVolume),
-    fundingRateLatest: num((ticker as BinanceTicker & { lastFundingRate?: string }).lastFundingRate),
+  return makePair(exchange, pairType, {
+    symbol: ticker.symbol,
+    price: num(ticker.lastPrice),
+    change: num(ticker.priceChangePercent),
+    volume: num(ticker.quoteVolume),
+    fundingRate: num((ticker as BinanceTicker & { lastFundingRate?: string }).lastFundingRate),
     openInterestUsd: (ticker as BinanceTicker & { openInterest?: string }).openInterest
       ? num((ticker as BinanceTicker & { openInterest?: string }).openInterest) * num(ticker.lastPrice)
       : 0,
-  };
+  });
 }
 
 async function getBinancePairs(limit: number): Promise<CexPair[]> {
@@ -165,6 +192,65 @@ async function getBinancePairs(limit: number): Promise<CexPair[]> {
   }
 
   return pairs
+    .sort((a, b) => b.volumeUsd24h - a.volumeUsd24h)
+    .slice(0, limit);
+}
+
+interface BybitTicker {
+  symbol: string;
+  lastPrice: string;
+  quoteVolume: string;
+}
+
+async function getBybitPairs(limit: number): Promise<CexPair[]> {
+  const rows = await fetchJson<{ result: { list: BybitTicker[] } }>(
+    `${BYBIT_API}/v5/market/ticker?category=linear&limit=${Math.max(500, limit * 10)}`,
+  );
+  return (rows.result?.list ?? [])
+    .filter((row) => row.symbol.endsWith("USDT"))
+    .map((row) =>
+      makePair("bybit", "perp", {
+        symbol: row.symbol,
+        price: num(row.lastPrice),
+        change: 0,
+        volume: num(row.quoteVolume),
+      }),
+    )
+    .sort((a, b) => b.volumeUsd24h - a.volumeUsd24h)
+    .slice(0, limit);
+}
+
+interface OkxTicker {
+  instId: string;
+  last: string;
+  volCcy24h: string;
+}
+
+function okxSymbol(instId: string): string | null {
+  const parts = instId.split("-");
+  if (parts.length < 3) return null;
+  const [base, quote] = parts;
+  if (quote !== "USDT") return null;
+  return `${base}${quote}`;
+}
+
+async function getOkxPairs(limit: number): Promise<CexPair[]> {
+  const rows = await fetchJson<{ code: string; data: OkxTicker[] }>(
+    `${OKX_API}/api/v5/public/market/tickers?instType=FUTURES`,
+  );
+  if (rows.code !== "0") return [];
+  return rows.data
+    .map((row) => {
+      const symbol = okxSymbol(row.instId);
+      if (!symbol) return null;
+      return makePair("okx", "perp", {
+        symbol,
+        price: num(row.last),
+        change: 0,
+        volume: num(row.volCcy24h),
+      });
+    })
+    .filter((pair): pair is CexPair => pair !== null)
     .sort((a, b) => b.volumeUsd24h - a.volumeUsd24h)
     .slice(0, limit);
 }
@@ -208,7 +294,18 @@ export const cexClient = {
   },
 
   async getPairs(limit = 100): Promise<CexPair[]> {
-    return getBinancePairs(limit);
+    const results = await Promise.allSettled([
+      getBinancePairs(limit),
+      getBybitPairs(limit),
+      getOkxPairs(limit),
+    ]);
+    return results
+      .filter((result): result is PromiseFulfilledResult<CexPair[]> =>
+        result.status === "fulfilled",
+      )
+      .flatMap((result) => result.value)
+      .sort((a, b) => b.volumeUsd24h - a.volumeUsd24h)
+      .slice(0, limit);
   },
 
   async getFundingRates(symbol = "BTCUSDT"): Promise<CexFundingRate[]> {
@@ -255,6 +352,41 @@ export const cexClient = {
   },
 };
 
+export function parseLiquidationMessage(
+  msg: Record<string, unknown>,
+): CexLiquidation | null {
+  if (msg.e !== "forceOrder") return null;
+  // Binance forceOrder events include regular order cancels/replacements;
+  // only liquidation rows are relevant to this feed.
+  if (msg.o && msg.o !== "LIQUIDATION") return null;
+
+  const symbol = String(msg.s ?? "");
+  const timestamp = Number(msg.T ?? 0);
+  if (!symbol || !timestamp) return null;
+
+  const amountUsd = num(msg.a ?? 0);
+  const amount = num(msg.q ?? 0);
+  const price = num(msg.p ?? 0);
+  if (!amountUsd) return null;
+
+  // Binance's BUY side closes a short; SELL closes a long.
+  const side = msg.S === "BUY" ? "long" : "short";
+  const isWhale = amountUsd >= 1_000_000;
+  return {
+    id: `binance_${symbol}_${timestamp}_${msg.i ?? Math.random()}`,
+    exchange: "binance",
+    symbol,
+    side,
+    amountUsd,
+    amount,
+    leverage: 0,
+    price,
+    timestamp,
+    isWhaleLiquidation: isWhale,
+    whaleTier: isWhale ? "tier1" : amountUsd >= 100_000 ? "tier2" : "tier3",
+  };
+}
+
 const liquidationBuffer: CexLiquidation[] = [];
 let liquidationWs: WebSocket | null = null;
 let liquidationReconnect: ReturnType<typeof setTimeout> | null = null;
@@ -274,37 +406,8 @@ export function ensureLiquidationStream(): void {
   ws.on("message", (raw) => {
     try {
       const msg = JSON.parse(raw.toString()) as Record<string, unknown>;
-      if (msg.e !== "forceOrder") return;
-      // Binance forceOrder events include regular order cancels/replacements;
-      // only liquidation rows are relevant to this feed.
-      if (msg.o && msg.o !== "LIQUIDATION") return;
-
-      const symbol = String(msg.s ?? "");
-      const timestamp = Number(msg.T ?? 0);
-      if (!symbol || !timestamp) return;
-
-      const amountUsd = num(msg.a ?? 0);
-      const amount = num(msg.q ?? 0);
-      const price = num(msg.p ?? 0);
-      if (!amountUsd) return;
-
-      // Binance's BUY side closes a short; SELL closes a long.
-      const side = msg.S === "BUY" ? "long" : "short";
-      const isWhale = amountUsd >= 1_000_000;
-      const liquidation: CexLiquidation = {
-        id: `binance_${symbol}_${timestamp}_${msg.i ?? Math.random()}`,
-        exchange: "binance",
-        symbol,
-        side,
-        amountUsd,
-        amount,
-        leverage: 0,
-        price,
-        timestamp,
-        isWhaleLiquidation: isWhale,
-        whaleTier: isWhale ? "tier1" : amountUsd >= 100_000 ? "tier2" : "tier3",
-      };
-
+      const liquidation = parseLiquidationMessage(msg);
+      if (!liquidation) return;
       liquidationBuffer.push(liquidation);
       if (liquidationBuffer.length > 1000) {
         liquidationBuffer.splice(0, liquidationBuffer.length - 1000);
