@@ -52,7 +52,6 @@ docs/               Architecture, API docs, ops runbook, CEX architecture
 | `prisma/schema.prisma` | Database schema: 12 models (Entity, Wallet, Trade, Flow, Signal, etc.) |
 | `src/lib/technical-analysis.ts` | Technical analysis engine |
 | `src/lib/tradebot-bridge.ts` | Trade bot integration bridge |
-| `src/lib/cex/client.ts` | CEX exchange client with rate limiting |
 
 ## Architecture
 ```
