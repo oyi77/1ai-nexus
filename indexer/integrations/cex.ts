@@ -7,22 +7,14 @@
 
 import { publishEvent } from "../publisher";
 import { type IntegrationConfig } from "./config";
-// export { cexClient } from "../../../src/lib/cex/client";
-export const cexClient = {
-  getExchangeStatus: async () => ([]),
-  getPairs: async () => ([]),
-  getLiquidations: async () => ([]),
-  getFundingRates: async () => ([]),
-  getOpenInterest: async () => ([]),
-  getTopTradersLeaderboard: async () => ([]),
-  getOrderbook: async () => ({ bids: [], asks: [] }),
-};
+import { cexClient, ensureLiquidationStream } from "./cex-client";
 
 const CEX_SHORT_INTERVAL = 60_000; // 60 seconds for frequent market updates
 
 export function startCexSync(_config: IntegrationConfig): void {
   void _config;
   console.log("[cex] starting CEX sync job (every 60s)");
+  ensureLiquidationStream();
   syncLoop();
 }
 
@@ -54,8 +46,8 @@ async function syncExchangeStatus(): Promise<void> {
         id: ex.id,
         name: ex.name,
         status: ex.status,
-        spotVolume24hUsd: ex.spotVolumeUsd24h,
-        futuresVolume24hUsd: ex.futuresVolumeUsd24h,
+        spotVolume24hUsd: ex.spotVolume24hUsd,
+        futuresVolume24hUsd: ex.futuresVolume24hUsd,
         makerFee: ex.makerFee,
         takerFee: ex.takerFee,
         lastUpdate: ex.lastUpdate,
@@ -63,7 +55,7 @@ async function syncExchangeStatus(): Promise<void> {
       timestamp: new Date().toISOString(),
     };
 
-    await publishEvent("nexus:cex:status", event);
+    await publishEvent("nexus:cex", event);
     console.log(`[cex] published ${exchanges.length} exchange statuses`);
   } catch (err) {
     console.error("[cex] exchange status sync error:", (err as Error).message);
@@ -97,7 +89,7 @@ async function syncTopPairs(): Promise<void> {
       timestamp: new Date().toISOString(),
     };
 
-    await publishEvent("nexus:cex:pairs", event);
+    await publishEvent("nexus:cex", event);
     console.log(`[cex] published ${topPairs.length} top trading pairs`);
   } catch (err) {
     console.error("[cex] top pairs sync error:", (err as Error).message);
@@ -138,7 +130,7 @@ async function syncLiquidations(): Promise<void> {
       timestamp: new Date().toISOString(),
     };
 
-    await publishEvent("nexus:cex:liquidations", event);
+    await publishEvent("nexus:cex", event);
     console.log(
       `[cex] published ${liquidations.length} liquidations (24h, >$100K)`
     );
@@ -155,23 +147,26 @@ export async function healthCheck(_config: IntegrationConfig): Promise<{
 }> {
   void _config;
   try {
-    // Check exchange connectivity
-    const status = await cexClient.getExchangeStatus()
-    if (!status || status.status !== 'online') {
-      return { ok: false, error: 'exchange offline' }
+    // Check exchange connectivity. getExchangeStatus() returns a map so the
+    // sync loop can report every venue, not just Binance.
+    const statusMap = await cexClient.getExchangeStatus();
+    const statuses = Object.values(statusMap);
+    const online = statuses.filter((entry) => entry.status === "online");
+    if (online.length === 0) {
+      return { ok: false, error: "all exchanges offline" };
     }
 
     // Try to fetch a small sample of pairs to confirm connectivity
-    const pairs = await cexClient.getPairs();
+    const pairs = await cexClient.getPairs(1);
     if (!pairs || pairs.length === 0) {
       return { ok: false, error: "failed to fetch pairs" };
     }
 
     return {
       ok: true,
-      exchangeCount: 1,
+      exchangeCount: online.length,
       pairCount: pairs.length,
-    }
+    };
   } catch (err) {
     return { ok: false, error: (err as Error).message };
   }
