@@ -172,14 +172,16 @@ export function profileForStage(stage: SniperStage): CriteriaProfileId {
 export function isNearMissCandidate(entry: {
   metrics?: { volMcRatio?: number | null } | null
   volMcRatio?: number | null
-  rejections: string[]
+  status?: string
+  rejections?: string[]
   warnings: string[]
 }): boolean {
+  if (entry.status && entry.status !== 'REJECT') return false
+  const rejections = entry.rejections ?? []
+  // Critical risks never become review candidates, even when momentum is high.
+  if (rejections.some((r) => /honeypot|mint|freeze/i.test(r))) return false
   const volMcRatio = entry.volMcRatio ?? entry.metrics?.volMcRatio ?? null
   const isMomentum = volMcRatio != null && volMcRatio >= 0.5
-  const criticalBreaches = entry.rejections.filter((r) => !r.startsWith('['))
-  const isNearMiss =
-    isMomentum ||
-    (criticalBreaches.length <= 2 && !entry.rejections.some((r) => /honeypot|mint|freeze/i.test(r)))
-  return isNearMiss
+  const criticalBreaches = rejections.filter((r) => !r.startsWith('['))
+  return isMomentum || criticalBreaches.length <= 2
 }

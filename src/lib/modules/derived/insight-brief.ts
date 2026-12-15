@@ -73,27 +73,57 @@ async function idxTailRates(): Promise<Record<string, { p20: number; p10: number
   return out
 }
 
+interface FundingExtremesResult {
+  rows: Array<{ symbol: string; exchange: string; rate: number; z: number; stale: boolean; windowEnd: Date }>
+  stale: boolean
+  asOf: Date
+}
+
+async function queryFundingRows(windowStart: Date) {
+  return prisma.$queryRaw<Array<{ exchange: string; symbol: string; rate: number; mean: number; sd: number }>>`
+    SELECT exchange, symbol,
+      (array_agg("fundingRate" ORDER BY timestamp DESC))[1]::float AS rate,
+      avg("fundingRate")::float AS mean,
+      stddev_samp("fundingRate")::float AS sd
+    FROM "DerivativesSnapshot"
+    WHERE timestamp >= ${windowStart}
+    GROUP BY exchange, symbol
+    HAVING count(*) >= 50 AND stddev_samp("fundingRate") > 0`
+}
+
 /** Per-symbol funding z-score vs its own 7d history. Positive = crowded longs. */
-async function fundingExtremes(limit = 8): Promise<Array<{ symbol: string; exchange: string; rate: number; z: number }>> {
-  let rows: Array<{ exchange: string; symbol: string; rate: number; z: number }> = []
+async function fundingExtremes(limit = 8): Promise<FundingExtremesResult> {
   try {
     // Exact per-symbol 7d stats in SQL — a row-capped fetch silently biases
     // both mean and sd toward the newest slice of the window.
-    const raw = await prisma.$queryRaw<Array<{ exchange: string; symbol: string; rate: number; mean: number; sd: number }>>`
-      SELECT exchange, symbol,
-        (array_agg("fundingRate" ORDER BY timestamp DESC))[1]::float AS rate,
-        avg("fundingRate")::float AS mean,
-        stddev_samp("fundingRate")::float AS sd
-      FROM "DerivativesSnapshot"
-      WHERE timestamp >= now() - interval '7 days'
-      GROUP BY exchange, symbol
-      HAVING count(*) >= 50 AND stddev_samp("fundingRate") > 0`
-    rows = raw
-      .map((r) => ({ exchange: r.exchange, symbol: r.symbol, rate: r.rate, z: (r.rate - r.mean) / r.sd }))
+    let raw = await queryFundingRows(new Date(Date.now() - 7 * 86_400_000))
+    let stale = false
+    let asOf = new Date()
+
+    if (raw.length === 0) {
+      // Live feed can be short (indexer restart) while history is intact.
+      // Fall back to the last complete 7d window before the gap and label it
+      // historical, rather than silently emitting an empty brief.
+      const [latestOld] = await prisma.$queryRaw<Array<{ ts: Date | null }>>`
+        SELECT max("timestamp") AS ts
+        FROM "DerivativesSnapshot"
+        WHERE "timestamp" < now() - interval '1 day'`
+      if (latestOld?.ts) {
+        raw = await queryFundingRows(new Date(latestOld.ts.getTime() - 7 * 86_400_000))
+        stale = true
+        asOf = latestOld.ts
+      }
+    }
+
+    const rows = raw
+      .map((r) => ({ exchange: r.exchange, symbol: r.symbol, rate: r.rate, z: (r.rate - r.mean) / r.sd, stale, windowEnd: asOf }))
       .filter((r) => Number.isFinite(r.z) && Math.abs(r.z) >= 2)
       .map((r) => ({ ...r, z: Math.round(r.z * 100) / 100 }))
-  } catch { return [] }
-  return rows.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, limit)
+
+    return { rows: rows.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, limit), stale, asOf }
+  } catch {
+    return { rows: [], stale: false, asOf: new Date() }
+  }
 }
 
 /** Measured 24h contrarian-unwind hit rates per exchange+side+tier.
@@ -304,8 +334,8 @@ async function macroCreditSpread(): Promise<{
 }
 
 export async function buildInsightBrief(): Promise<InsightBrief> {
-  const { data } = await getCached<InsightBrief>('insight-brief:v9', CACHE_TTL, async () => {
-    const [tails, funding, foreign, sectors, fg, fCells, sCells, gCells, curve, credit] = await Promise.all([
+  const { data } = await getCached<InsightBrief>('insight-brief:v10', CACHE_TTL, async () => {
+    const [tails, fundingResult, foreign, sectors, fg, fCells, sCells, gCells, curve, credit] = await Promise.all([
       idxTailRates(),
       fundingExtremes(),
       idxForeignFlow(),
@@ -318,6 +348,8 @@ export async function buildInsightBrief(): Promise<InsightBrief> {
       macroCreditSpread(),
     ])
 
+    const funding = fundingResult.rows
+    const fundingStale = fundingResult.stale
     const tx: Transmission[] = []
     const moon = tails['moonshot']
 
@@ -346,7 +378,8 @@ export async function buildInsightBrief(): Promise<InsightBrief> {
           ? `Crowded longs on ${f.symbol} — funding ${f.z >= 0 ? '+' : ''}${f.z}σ vs its own 7d mean ${f.z < 0 ? '(cooling, but still paid by longs)' : '(rich)'}. Long-unwind risk.`
           : `Crowded shorts on ${f.symbol} — funding ${f.z >= 0 ? '+' : ''}${f.z}σ vs its own 7d mean ${f.z < 0 ? '(deeply negative)' : '(recovering, shorts still pay)'}. Short-squeeze risk.`,
         evidence: [
-          { metric: 'funding z-score (7d)', value: String(f.z), source: 'DerivativesSnapshot' },
+          { metric: 'funding z-score (7d)', value: String(f.z), source: fundingStale ? 'DerivativesSnapshot (historical)' : 'DerivativesSnapshot' },
+          ...(fundingStale ? [{ metric: 'data window', value: `historical through ${f.windowEnd.toISOString()}`, source: 'DerivativesSnapshot' }] : []),
           ...(uw
             ? [{ metric: 'unwind hit rate (24h)', value: `${uw.rate}% (n=${uw.n}, as of ${uw.asOf})`, source: 'DerivativesSnapshot backtest' }]
             : []),

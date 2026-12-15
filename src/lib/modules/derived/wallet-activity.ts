@@ -420,6 +420,7 @@ export async function fetchWalletActivity(
     const gaps = [...harvested.coverage.gaps, ...gmgn.coverage.gaps]
     if (ok.length === 0) {
       gaps.push('solana-rpc-fallback:no-valid-swaps')
+      gaps.push('no keyless source')
     }
     return {
       source: ok.length > 0 ? 'solana-rpc' : 'none',
